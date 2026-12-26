@@ -62,9 +62,13 @@ public class MainActivity extends Activity {
                         final String result = postJson(BACKEND + "/api/scan", "{\"url\":\"" + url + "\"}");
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
-                                out.setText(formatReport(result));
                                 try {
                                     JSONObject j = new JSONObject(result);
+                                    if (j.has("error")) {
+                                        out.setText(j.getString("error"));
+                                        return;
+                                    }
+                                    out.setText(formatReport(result));
                                     JSONObject res = j.optJSONObject("results");
                                     if (res != null) {
                                         String wpscan = res.optString("wpscan", "");
@@ -73,7 +77,9 @@ public class MainActivity extends Activity {
                                             deployBtn.setVisibility(View.VISIBLE);
                                         }
                                     }
-                                } catch (Exception e) {}
+                                } catch (Exception e) {
+                                    out.setText(result);
+                                }
                             }
                         });
                     }
@@ -109,7 +115,7 @@ public class MainActivity extends Activity {
             if (res == null) return json;
             StringBuilder sb = new StringBuilder();
             sb.append("URL: ").append(j.optString("url", "")).append("\n\n");
-            String[] keys = {"wpscan", "subdomains", "sub_scan", "nmap", "whatweb", "dirscan", "nikto", "sqlmap"};
+            String[] keys = {"wpscan", "subdomains", "sub_scan", "nmap", "whatweb", "dirscan", "nikto"};
             for (String k : keys) {
                 String v = res.optString(k, "");
                 if (v.isEmpty()) continue;
