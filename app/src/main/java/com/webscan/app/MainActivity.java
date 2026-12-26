@@ -32,9 +32,14 @@ public class MainActivity extends Activity {
         input.setHint("https://example.com");
         root.addView(input);
 
-        final Button btn = new Button(this);
-        btn.setText("Scan");
-        root.addView(btn);
+        final Button scanBtn = new Button(this);
+        scanBtn.setText("Scan");
+        root.addView(scanBtn);
+
+        final Button deployBtn = new Button(this);
+        deployBtn.setText("Deploy Shell");
+        deployBtn.setVisibility(View.GONE);
+        root.addView(deployBtn);
 
         final TextView out = new TextView(this);
         out.setText("جاهز. اضغط Scan.");
@@ -44,54 +49,64 @@ public class MainActivity extends Activity {
 
         setContentView(root);
 
-        btn.setOnClickListener(new View.OnClickListener() {
+        scanBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 final String url = input.getText().toString().trim();
-                if (url.isEmpty()) {
-                    out.setText("اكتب رابط أولاً");
-                    return;
-                }
+                if (url.isEmpty()) { out.setText("اكتب رابط أولاً"); return; }
                 out.setText("جارٍ الفحص...");
+                deployBtn.setVisibility(View.GONE);
                 new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            URL u = new URL(BACKEND + "/api/scan");
-                            HttpURLConnection c = (HttpURLConnection) u.openConnection();
-                            c.setRequestMethod("POST");
-                            c.setDoOutput(true);
-                            c.setRequestProperty("Content-Type", "application/json");
-                            String body = "{\"url\":\"" + url + "\"}";
-                            OutputStream os = c.getOutputStream();
-                            os.write(body.getBytes("UTF-8"));
-                            os.close();
-
-                            BufferedReader br = new BufferedReader(
-                                    new InputStreamReader(c.getInputStream()));
-                            StringBuilder sb = new StringBuilder();
-                            String line;
-                            while ((line = br.readLine()) != null) sb.append(line);
-                            br.close();
-                            final String result = sb.toString();
-
-                            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    out.setText(result);
-                                }
-                            });
-                        } catch (final Exception e) {
-                            new Handler(Looper.getMainLooper()).post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    out.setText("خطأ: " + e.getMessage());
-                                }
-                            });
-                        }
+                    @Override public void run() {
+                        String result = postJson(BACKEND + "/api/scan", "{\"url\":\"" + url + "\"}");
+                        final String r = result;
+                        runOnUiThread(new Runnable() { public void run() {
+                            out.setText(r);
+                            if (r.contains("sqlmap") && (r.contains("injectable") || r.contains("vulnerable"))) {
+                                deployBtn.setVisibility(View.VISIBLE);
+                            }
+                        }});
                     }
                 }).start();
             }
         });
+
+        deployBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final String url = input.getText().toString().trim();
+                if (url.isEmpty()) { out.setText("اكتب رابط أولاً"); return; }
+                out.setText("جارٍ رفع الشل...");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        String result = postJson(BACKEND + "/api/deploy", "{\"url\":\"" + url + "\"}");
+                        final String r = result;
+                        runOnUiThread(new Runnable() { public void run() { out.setText(r); }});
+                    }
+                }).start();
+            }
+        });
+    }
+
+    private String postJson(String url, String body) {
+        try {
+            URL u = new URL(url);
+            HttpURLConnection c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+
+            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            return sb.toString();
+        } catch (Exception e) {
+            return "خطأ: " + e.getMessage();
+        }
     }
 }
