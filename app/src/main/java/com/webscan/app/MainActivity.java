@@ -2,14 +2,14 @@ package com.webscan.app;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.LinearLayout;
+
+import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
         root.addView(input);
 
         final Button scanBtn = new Button(this);
-        scanBtn.setText("Scan");
+        scanBtn.setText("SCAN");
         root.addView(scanBtn);
 
         final Button deployBtn = new Button(this);
@@ -56,16 +56,26 @@ public class MainActivity extends Activity {
                 if (url.isEmpty()) { out.setText("اكتب رابط أولاً"); return; }
                 out.setText("جارٍ الفحص...");
                 deployBtn.setVisibility(View.GONE);
+
                 new Thread(new Runnable() {
                     @Override public void run() {
-                        String result = postJson(BACKEND + "/api/scan", "{\"url\":\"" + url + "\"}");
-                        final String r = result;
-                        runOnUiThread(new Runnable() { public void run() {
-                            out.setText(r);
-                            if (r.contains("sqlmap") && (r.contains("injectable") || r.contains("vulnerable"))) {
-                                deployBtn.setVisibility(View.VISIBLE);
+                        final String result = postJson(BACKEND + "/api/scan", "{\"url\":\"" + url + "\"}");
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                out.setText(formatReport(result));
+                                try {
+                                    JSONObject j = new JSONObject(result);
+                                    JSONObject res = j.optJSONObject("results");
+                                    if (res != null) {
+                                        String wpscan = res.optString("wpscan", "");
+                                        String subscan = res.optString("sub_scan", "");
+                                        if (wpscan.contains("can_deploy") || subscan.contains("can_deploy")) {
+                                            deployBtn.setVisibility(View.VISIBLE);
+                                        }
+                                    }
+                                } catch (Exception e) {}
                             }
-                        }});
+                        });
                     }
                 }).start();
             }
@@ -77,15 +87,39 @@ public class MainActivity extends Activity {
                 final String url = input.getText().toString().trim();
                 if (url.isEmpty()) { out.setText("اكتب رابط أولاً"); return; }
                 out.setText("جارٍ رفع الشل...");
+
                 new Thread(new Runnable() {
                     @Override public void run() {
-                        String result = postJson(BACKEND + "/api/deploy", "{\"url\":\"" + url + "\"}");
-                        final String r = result;
-                        runOnUiThread(new Runnable() { public void run() { out.setText(r); }});
+                        final String result = postJson(BACKEND + "/api/deploy", "{\"url\":\"" + url + "\"}");
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                out.setText(result);
+                            }
+                        });
                     }
                 }).start();
             }
         });
+    }
+
+    private String formatReport(String json) {
+        try {
+            JSONObject j = new JSONObject(json);
+            JSONObject res = j.optJSONObject("results");
+            if (res == null) return json;
+            StringBuilder sb = new StringBuilder();
+            sb.append("URL: ").append(j.optString("url", "")).append("\n\n");
+            String[] keys = {"wpscan", "subdomains", "sub_scan", "nmap", "whatweb", "dirscan", "nikto", "sqlmap"};
+            for (String k : keys) {
+                String v = res.optString(k, "");
+                if (v.isEmpty()) continue;
+                sb.append("=== ").append(k.toUpperCase()).append(" ===\n");
+                sb.append(v).append("\n\n");
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return json;
+        }
     }
 
     private String postJson(String url, String body) {
